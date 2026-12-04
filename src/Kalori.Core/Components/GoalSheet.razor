@@ -1,0 +1,66 @@
+@inject AppState State
+
+<Sheet @ref="_sheet" Title="@(IsNew ? "Yeni hedef" : "Hedefi düzenle")" DoneLabel="Kaydet"
+       DoneDisabled="!CanSave" OnDone="SaveAsync" OnClose="OnClose">
+    <div class="form">
+        <label class="field">
+            <span>Geçerlilik başlangıcı</span>
+            <div class="inp"><input type="date" value="@_from" @onchange="@(e => _from = e.Value?.ToString() ?? string.Empty)" /></div>
+        </label>
+        <p class="hint">Hedef bu tarihten itibaren geçerli olur. Daha önceki günler kendi hedefleriyle kalır.</p>
+        <NumberField Label="Kalori" Unit="kcal" @bind-Value="_m.Kcal" Bad="MacroFields.Bad(_m.Kcal)" />
+        <div class="grid2" style="grid-template-columns:1fr 1fr 1fr">
+            <NumberField Label="Protein" Unit="g" @bind-Value="_m.P" Bad="MacroFields.Bad(_m.P)" />
+            <NumberField Label="Karb." Unit="g" @bind-Value="_m.C" Bad="MacroFields.Bad(_m.C)" />
+            <NumberField Label="Yağ" Unit="g" @bind-Value="_m.F" Bad="MacroFields.Bad(_m.F)" />
+        </div>
+        @if (_m.FromMacros > 0)
+        {
+            <p class="hint">Makroların karşılığı @Fmt.Int(_m.FromMacros) kcal.</p>
+        }
+        @if (Replaces)
+        {
+            <p class="hint bad">Bu tarihte bir hedef zaten var; kaydedince onun yerine geçer.</p>
+        }
+        @if (!IsNew && State.Goals.Count > 1)
+        {
+            <button type="button" class="btn danger" @onclick="DeleteAsync"><Icon Name="trash" /> Hedefi sil</button>
+        }
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public Goal Goal { get; set; } = default!;
+    [Parameter] public bool IsNew { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    Sheet _sheet = default!;
+    string _from = "";
+    MacroFields _m = new();
+
+    protected override void OnInitialized()
+    {
+        _from = Goal.From;
+        _m = MacroFields.From(Goal.Kcal, Goal.P, Goal.C, Goal.F);
+    }
+
+    bool Replaces => (IsNew || _from != Goal.From) && State.Goals.Any(g => g.From == _from);
+
+    bool CanSave => _m.Valid && _m.Kcal_ > 0 && Dates.TryParse(_from, out _);
+
+    async Task SaveAsync()
+    {
+        if (!CanSave) return;
+        var next = new Goal { From = _from, Kcal = _m.Kcal_, P = _m.P_, C = _m.C_, F = _m.F_ };
+        if (IsNew) await State.SaveGoalAsync(next);
+        else await State.ReplaceGoalAsync(Goal, next);
+        State.Say($"Hedef {Dates.Dotted(_from)} itibarıyla kaydedildi");
+        await _sheet.CloseAsync();
+    }
+
+    async Task DeleteAsync()
+    {
+        await _sheet.CloseAsync();
+        await State.DeleteGoalAsync(Goal);
+    }
+}

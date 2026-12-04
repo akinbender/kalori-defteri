@@ -1,0 +1,11 @@
+@inherits StateComponent
+@if (State.Toast is { } toast)
+{
+    <div class="toast @(toast.ActionLabel is null ? "plain" : "")" role="status" aria-live="polite" @key="toast">
+        <span>@toast.Text</span>
+        @if (toast.ActionLabel is not null)
+        {
+            <button type="button" @onclick="State.RunToastActionAsync">@toast.ActionLabel</button>
+        }
+    </div>
+}

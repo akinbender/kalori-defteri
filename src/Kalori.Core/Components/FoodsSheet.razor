@@ -1,0 +1,50 @@
+@inherits StateComponent
+
+<Sheet Title="Yiyecek kütüphanesi" CancelLabel="Kapat" OnClose="OnClose">
+    <div class="form">
+        <div class="inp">
+            <input type="search" placeholder="Ara" @bind="_query" @bind:event="oninput" aria-label="Yiyecek ara" />
+        </div>
+        <div class="list">
+            @foreach (var f in Filtered)
+            {
+                <button type="button" class="row" @onclick="() => _open = f">
+                    <span class="row-main">
+                        @f.Name
+                        <small>100 @f.Basis: P @Fmt.Dec(f.P) · K @Fmt.Dec(f.C) · Y @Fmt.Dec(f.F)@(f.Units.Count > 0 ? " · " + string.Join(", ", f.Units.Select(u => $"1 {u.Name} = {Fmt.Dec(u.Amount)} {f.Basis}")) : "")</small>
+                    </span>
+                    <span class="row-side">@Fmt.Int(f.Kcal)</span>
+                    <Icon Name="more" />
+                </button>
+            }
+            @if (!Filtered.Any())
+            {
+                <p class="set-note">Eşleşen yiyecek yok.</p>
+            }
+        </div>
+        <button type="button" class="btn" @onclick="() => _open = new Food { Name = _query.Trim() }"><Icon Name="plus" /> Yeni yiyecek</button>
+        <p class="set-note">Değerler 100 g ya da 100 ml başınadır. Kayıt eklerken "45 g yulaf, 1 ölçek protein tozu" yazınca buradan hesaplanır.</p>
+    </div>
+</Sheet>
+
+@if (_open is not null)
+{
+    <FoodSheet Food="_open" IsNew="@(!State.Foods.Any(f => f.Id == _open.Id))" OnClose="() => _open = null" />
+}
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    string _query = "";
+    Food? _open;
+
+    IEnumerable<Food> Filtered
+    {
+        get
+        {
+            var q = Text.Fold(_query);
+            return q.Length == 0 ? State.Foods
+                : State.Foods.Where(f => Text.Fold(f.Name).Contains(q) || f.Aliases.Any(a => Text.Fold(a).Contains(q)));
+        }
+    }
+}

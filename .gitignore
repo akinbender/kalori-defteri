@@ -1,0 +1,22 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+publish/
+
+# Kişisel veriler repoya girmez: Excel dosyaları ve JSON yedekleri.
+*.xlsx
+kalori.html
+kalori-yedek*.json
+*yedek*.json
+*backup*.json
+
+# Yerel HTTPS sertifikaları (özel anahtar içerir).
+.phone-certs/
+
+# Claude API anahtarı (fotoğrafla tahmin).
+.anthropic-key
+
+# Python önbelleği.
+__pycache__/

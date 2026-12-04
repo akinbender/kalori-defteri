@@ -1,0 +1,44 @@
+@* iOS tarzı alt sayfa. Kapanış animasyonu bittikten sonra OnClose çağrılır. *@
+<div class="scrim @(_closing ? "closing" : "")" @onclick="CloseAsync">
+    <div class="sheet" role="dialog" aria-modal="true" aria-label="@(Title ?? AriaLabel)" @onclick:stopPropagation="true">
+        <div class="sheet-grab"></div>
+        @if (Title is not null)
+        {
+            <div class="sheet-nav">
+                <button type="button" class="link" @onclick="CloseAsync">@CancelLabel</button>
+                <h2>@Title</h2>
+                @if (DoneLabel is not null)
+                {
+                    <button type="button" class="link strong" disabled="@DoneDisabled" @onclick="OnDone">@DoneLabel</button>
+                }
+                else
+                {
+                    <span></span>
+                }
+            </div>
+        }
+        <div class="sheet-body">@ChildContent</div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public string? AriaLabel { get; set; }
+    [Parameter] public string CancelLabel { get; set; } = "Vazgeç";
+    [Parameter] public string? DoneLabel { get; set; }
+    [Parameter] public bool DoneDisabled { get; set; }
+    [Parameter] public EventCallback OnDone { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    bool _closing;
+
+    public async Task CloseAsync()
+    {
+        if (_closing) return;
+        _closing = true;
+        StateHasChanged();
+        await Task.Delay(210);
+        await OnClose.InvokeAsync();
+    }
+}

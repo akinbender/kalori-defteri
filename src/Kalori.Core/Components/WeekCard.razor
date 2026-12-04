@@ -1,0 +1,64 @@
+@{
+    var w = Week;
+    var avg = w.Average;
+}
+<section class="label week" aria-label="@($"{Dates.Short(w.Start)} – {Dates.Short(w.End)} haftası")">
+    <div class="label-head">
+        <h2>@Dates.Short(w.Start) – @Dates.Short(w.End)</h2>
+        <span>@(Current ? "Bu hafta" : $"{w.LoggedDays} gün kayıt")</span>
+    </div>
+    <div class="rule thick"></div>
+    <div class="week-grid">
+        <div>
+            <span>Ort. kalori</span>
+            <b>@(avg is { } a ? Fmt.Int(a.Kcal) : "–")</b>
+            <small>hedef @Fmt.Int(w.AverageGoalKcal)@(avg is { } a2 ? $" · {Signed(a2.Kcal - w.AverageGoalKcal)}" : "")</small>
+        </div>
+        <div>
+            <span>Ort. protein</span>
+            <b>@(avg is { } a3 ? Fmt.Int(a3.P) + " g" : "–")</b>
+            <small>hedef @Fmt.Int(w.AverageGoalP) g</small>
+        </div>
+        <div>
+            <span>Kilo</span>
+            <b>@(w.WeightEnd is { } we ? Fmt.One(we.Kg) + " kg" : "–")</b>
+            <small>@(w.WeightChange is { } c ? $"{Fmt.Signed(c)} kg önceki tartıya göre" : "tartı yok")</small>
+        </div>
+        <div>
+            <span>Antrenman</span>
+            <b>@w.Workouts</b>
+            <small>@Fmt.Int(w.WorkoutMinutes) dk@(w.WorkoutBandKcal > 0 ? $" · {Fmt.Int(w.WorkoutBandKcal)} kcal bileklik" : "")</small>
+        </div>
+        <div>
+            <span>Ort. adım</span>
+            <b>@(w.AverageSteps is { } s ? Fmt.Int(s) : "–")</b>
+        </div>
+        @if (w.Body is { } b)
+        {
+            <div>
+                <span>S400</span>
+                <b>@(b.FatPct is { } fp ? $"%{Fmt.One(fp)} yağ" : b.Weight is { } bw ? Fmt.One(bw) + " kg" : "–")</b>
+                <small>@BodyChange(b, w.BodyBefore)</small>
+            </div>
+        }
+    </div>
+    <p class="avg-note" style="padding-top:8px">
+        @(avg is null ? "Ortalama için tam kaydedilmiş gün yok." : $"Ortalamaya {w.CountedDays} gün katıldı (bugün ve hedefin yarısının altındakiler hariç).")
+    </p>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public WeekSummary Week { get; set; } = default!;
+    [Parameter] public bool Current { get; set; }
+
+    static string Signed(double v) => v > 0.5 ? "+" + Fmt.Int(v) : v < -0.5 ? "−" + Fmt.Int(-v) : "0";
+
+    static string BodyChange(BodyMeasurement b, BodyMeasurement? before)
+    {
+        if (before is null) return Dates.Short(Dates.Parse(b.Date));
+        var parts = new List<string>();
+        if (b.FatPct is { } f1 && before.FatPct is { } f0) parts.Add($"yağ {Fmt.Signed(f1 - f0)}");
+        if (b.MuscleMass is { } m1 && before.MuscleMass is { } m0) parts.Add($"kas {Fmt.Signed(m1 - m0)} kg");
+        return parts.Count > 0 ? string.Join(" · ", parts) : Dates.Short(Dates.Parse(b.Date));
+    }
+}

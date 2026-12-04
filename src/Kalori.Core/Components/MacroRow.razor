@@ -1,0 +1,30 @@
+@{
+    var bar = Calc.Bar(Value, Goal, NeverOver);
+    var beyond = bar.Ratio > 1;
+    var fill = beyond ? 100 : Math.Max(0, bar.Ratio * 100);
+    var tick = beyond ? 100 / bar.Ratio : 0;
+}
+<div class="nrow @(bar.Over ? "over" : "")">
+    <div class="nrow-top">
+        <b>@Name</b>
+        <span class="nrow-val">@Fmt.Int(Value) @Unit <i>/ @Fmt.Int(Goal) @Unit</i></span>
+        <span class="nrow-pct">%@bar.Percent</span>
+    </div>
+    <div class="track" role="meter" aria-label="@Name" aria-valuemin="0" aria-valuemax="@Fmt.Int(Goal)" aria-valuenow="@Fmt.Int(Value)">
+        <div class="fill" style="width:@Css(fill)%"></div>
+        @if (beyond)
+        {
+            <div class="tick" style="left:@Css(tick)%"></div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public double Value { get; set; }
+    [Parameter] public double Goal { get; set; }
+    [Parameter] public string Unit { get; set; } = "g";
+    [Parameter] public bool NeverOver { get; set; }
+
+    internal static string Css(double v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+}

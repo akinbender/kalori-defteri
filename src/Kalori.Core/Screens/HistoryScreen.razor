@@ -1,0 +1,100 @@
+@inherits StateComponent
+
+@{
+    var history = State.History(14);
+    var scale = Math.Max(1, history.Days.Max(d => Math.Max(d.Total.Kcal, d.Goal.Kcal))) * 1.04;
+    var current = State.GoalFor(State.Today);
+}
+
+<header class="bar">
+    <div class="bar-title">
+        <h1>@(_weeks ? "Haftalar" : "Son 14 gün")</h1>
+        <p>@(_weeks ? "Pazartesi başlayan haftalık özet" : $"{Dates.DayMonth(history.Days[^1].Date)} – {Dates.DayMonth(history.Days[0].Date)}")</p>
+    </div>
+</header>
+
+<main class="content">
+    <div class="seg" role="group" aria-label="Görünüm" style="margin-bottom:14px">
+        <button type="button" aria-pressed="@(!_weeks ? "true" : "false")" @onclick="() => _weeks = false">14 gün</button>
+        <button type="button" aria-pressed="@(_weeks ? "true" : "false")" @onclick="() => _weeks = true">Haftalık</button>
+    </div>
+
+    @if (_weeks)
+    {
+        @foreach (var w in Weeks())
+        {
+            <WeekCard Week="w" Current="@(w.Start == Weekly.WeekStart(State.TodayDate))" />
+        }
+    }
+    else
+    {
+    <section class="label" aria-label="Ortalama">
+        <div class="label-head">
+            <h2>Günlük ortalama</h2>
+            <span>@history.CountedDays gün</span>
+        </div>
+        <div class="rule thick"></div>
+        @if (history.Average is { } avg)
+        {
+            <div class="avg-num">
+                <strong>@Fmt.Int(avg.Kcal)</strong><span>kcal</span>
+            </div>
+            <p class="avg-note">
+                Şu anki hedef @Fmt.Int(current.Kcal) kcal · fark @Signed(avg.Kcal - current.Kcal) kcal
+            </p>
+            <div class="avg-macros">
+                <div><span>Protein</span><b>@Fmt.Int(avg.P)</b> <i>g</i></div>
+                <div><span>Karbonhidrat</span><b>@Fmt.Int(avg.C)</b> <i>g</i></div>
+                <div><span>Yağ</span><b>@Fmt.Int(avg.F)</b> <i>g</i></div>
+            </div>
+        }
+        else
+        {
+            <p class="avg-note" style="padding-top:10px">Ortalama için henüz tam kaydedilmiş gün yok.</p>
+        }
+    </section>
+    <p class="set-note">Bugün ve hedefin yarısının altında kalan günler eksik kaydedilmiş sayılır, ortalamaya katılmaz.</p>
+
+    <div class="hist" role="list">
+        @foreach (var d in history.Days)
+        {
+            var ratio = d.Total.Kcal / scale * 100;
+            var tick = d.Goal.Kcal / scale * 100;
+            var over = Calc.Bar(d.Total.Kcal, d.Goal.Kcal).Over;
+            var skip = d.Note != DayNote.Counted;
+            <button type="button" role="listitem" class="hrow @(over ? "over" : "") @(skip ? "skip" : "")"
+                    @onclick="() => State.OpenDay(Dates.Iso(d.Date))"
+                    aria-label="@($"{Dates.Long(d.Date)}: {Fmt.Int(d.Total.Kcal)} / {Fmt.Int(d.Goal.Kcal)} kcal{(skip ? ", ortalamaya katılmadı" : "")}")">
+                <span class="hrow-date"><b>@Dates.WeekdayShort(d.Date)</b> @Dates.Short(d.Date)</span>
+                <span class="track">
+                    <span class="fill" style="width:@MacroRow.Css(ratio)%"></span>
+                    <span class="tick" style="left:@MacroRow.Css(tick)%"></span>
+                </span>
+                <span class="hrow-val">@(d.Total.Kcal > 0 ? Fmt.Int(d.Total.Kcal) : "–")</span>
+            </button>
+        }
+    </div>
+
+    <div class="legend">
+        <span><i class="l-tick"></i> O günün hedefi</span>
+        <span><i class="l-over"></i> %5'ten fazla aşım</span>
+        <span><i class="l-skip"></i> Ortalamaya katılmadı</span>
+    </div>
+    }
+</main>
+
+@code {
+    bool _weeks;
+
+    // Kayıt olan ilk haftadan bugüne, en yeni hafta başta (en fazla 12 hafta).
+    IEnumerable<WeekSummary> Weeks()
+    {
+        var first = State.Entries.Count > 0 ? State.Entries.Min(e => e.Date) ?? State.Today : State.Today;
+        var start = Weekly.WeekStart(Dates.Parse(first));
+        var week = Weekly.WeekStart(State.TodayDate);
+        for (var i = 0; i < 12 && week >= start; i++, week = week.AddDays(-7))
+            yield return State.Week(week);
+    }
+
+    static string Signed(double v) => v > 0.5 ? "+" + Fmt.Int(v) : v < -0.5 ? "−" + Fmt.Int(-v) : "0";
+}

@@ -1,0 +1,126 @@
+@inject AppState State
+@inject IEstimator Estimator
+@inject IPlatform Platform
+
+<Sheet @ref="_sheet" Title="@(IsNew ? "S400 ölçümü" : "Ölçümü düzenle")" DoneLabel="Kaydet"
+       DoneDisabled="!CanSave" OnDone="SaveAsync" OnClose="OnClose">
+    <div class="form">
+        <label class="btn filebtn @(Estimator.Ready && !_busy ? "" : "off")">
+            @if (_busy) { <span class="spinner"></span> } else { <Icon Name="camera" /> }
+            Ekran görüntüsünden doldur
+            <input type="file" accept="image/*" @ref="_photo" @onchange="ScaleAsync" disabled="@(!Estimator.Ready || _busy)" />
+        </label>
+        @if (_note is not null)
+        {
+            <p class="hint @(_noteBad ? "bad" : "")">@_note</p>
+        }
+        else if (!Estimator.Ready)
+        {
+            <p class="hint">Ekran görüntüsü için bilgisayardaki servis açık olmalı. Değerleri elle de girebilirsin.</p>
+        }
+
+        <div class="grid2">
+            <label class="field">
+                <span>Tarih</span>
+                <div class="inp"><input type="date" value="@_m.Date" @onchange="@(e => _m.Date = e.Value?.ToString() ?? string.Empty)" /></div>
+            </label>
+            <label class="field">
+                <span>Saat</span>
+                <div class="inp"><input type="time" value="@_m.Time" @onchange="@(e => _m.Time = e.Value?.ToString() ?? string.Empty)" /></div>
+            </label>
+        </div>
+
+        <div class="seg" role="group" aria-label="Ölçüm koşulu">
+            <button type="button" aria-pressed="@(_m.Fasted ? "true" : "false")" @onclick="() => _m.Fasted = true">Aç karnına</button>
+            <button type="button" aria-pressed="@(!_m.Fasted ? "true" : "false")" @onclick="() => _m.Fasted = false">Tok / gün içinde</button>
+        </div>
+        <p class="hint">@(_m.Fasted
+            ? "Aç ölçüm kilo listesine de yazılır. Tartı günündeyse hedefler bu ölçümle yeniden hesaplanır."
+            : "Tok ölçüm yalnızca kaydedilir; hedefleri ve kilo listesini değiştirmez.")</p>
+
+        <div class="grid2">
+            @foreach (var f in BodyField.All)
+            {
+                var field = f;
+                <NumberField Label="@field.Label" Unit="@(field.Unit.Length > 0 ? field.Unit : null)"
+                             Value="@_text[field.Key]" ValueChanged="v => _text[field.Key] = v" Bad="MacroFields.Bad(_text[field.Key])" />
+            }
+        </div>
+
+        <label class="field">
+            <span>Not</span>
+            <div class="inp"><input type="text" placeholder="İsteğe bağlı" @bind="_m.Note" @bind:event="oninput" /></div>
+        </label>
+
+        @if (!IsNew)
+        {
+            <button type="button" class="btn danger" @onclick="DeleteAsync"><Icon Name="trash" /> Ölçümü sil</button>
+        }
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public BodyMeasurement Measurement { get; set; } = default!;
+    [Parameter] public bool IsNew { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    Sheet _sheet = default!;
+    ElementReference _photo;
+    BodyMeasurement _m = new();
+    Dictionary<string, string> _text = [];
+    bool _busy, _noteBad;
+    string? _note;
+
+    protected override void OnInitialized()
+    {
+        _m = Measurement.Clone();
+        Fill();
+        _ = Estimator.CheckAsync().ContinueWith(_ => InvokeAsync(StateHasChanged));
+    }
+
+    void Fill() => _text = BodyField.All.ToDictionary(f => f.Key, f => f.Get(_m) is { } v ? Fmt.Field(v) : "");
+
+    void Read()
+    {
+        foreach (var f in BodyField.All)
+            f.Set(_m, Fmt.TryParse(_text[f.Key], out var v) && v > 0 ? v : null);
+    }
+
+    bool CanSave => Dates.TryParse(_m.Date, out _) && _text.Values.All(v => !MacroFields.Bad(v))
+                    && _text.Values.Any(v => Fmt.TryParse(v, out var n) && n > 0);
+
+    async Task ScaleAsync()
+    {
+        _busy = true; _note = null;
+        var photo = await Platform.ReadImageAsync(_photo);
+        StateHasChanged();
+        var scale = photo is null ? null : await Estimator.ReadScaleAsync(photo);
+        _busy = false;
+        if (scale is null)
+        {
+            _note = "Ölçümler okunamadı. Değerleri elle girebilirsin.";
+            _noteBad = true;
+            return;
+        }
+        Read();
+        EstimateMapping.Apply(scale, _m);
+        Fill();
+        _note = $"{scale.Metrics.Count} değer okundu. Kontrol edip kaydet.";
+        _noteBad = false;
+    }
+
+    async Task SaveAsync()
+    {
+        if (!CanSave) return;
+        Read();
+        await _sheet.CloseAsync();
+        var calc = await State.SaveBodyAsync(_m);
+        if (calc is null) State.Say("Ölçüm kaydedildi");
+    }
+
+    async Task DeleteAsync()
+    {
+        await _sheet.CloseAsync();
+        await State.DeleteBodyAsync(Measurement);
+    }
+}

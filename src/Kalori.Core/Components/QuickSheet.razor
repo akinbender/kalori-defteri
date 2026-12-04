@@ -1,0 +1,76 @@
+@inject AppState State
+
+<Sheet @ref="_sheet" Title="@(IsNew ? "Yeni buton" : "Butonu düzenle")" DoneLabel="Kaydet"
+       DoneDisabled="!CanSave" OnDone="SaveAsync" OnClose="OnClose">
+    <div class="form">
+        <label class="field">
+            <span>Ad</span>
+            <div class="inp"><input type="text" placeholder="Örn. Yulaf 50 g" enterkeyhint="next" @bind="_name" @bind:event="oninput" /></div>
+        </label>
+        <div>
+            <span class="field-label">Öğün</span>
+            <div class="chips" role="group" aria-label="Öğün">
+                <button type="button" class="chip" aria-pressed="@(_meal.Length == 0 ? "true" : "false")" @onclick="@(() => _meal = "")">Saate göre</button>
+                @foreach (var meal in Meals.All)
+                {
+                    <button type="button" class="chip" aria-pressed="@(_meal == meal ? "true" : "false")" @onclick="() => _meal = meal">@meal</button>
+                }
+            </div>
+        </div>
+        <NumberField Label="Kalori" Unit="kcal" @bind-Value="_m.Kcal" Bad="MacroFields.Bad(_m.Kcal)"
+                     Placeholder="@(_m.FromMacros > 0 ? Fmt.Int(_m.FromMacros) : "0")" />
+        <div class="grid2" style="grid-template-columns:1fr 1fr 1fr">
+            <NumberField Label="Protein" Unit="g" @bind-Value="_m.P" Bad="MacroFields.Bad(_m.P)" Placeholder="0" />
+            <NumberField Label="Karb." Unit="g" @bind-Value="_m.C" Bad="MacroFields.Bad(_m.C)" Placeholder="0" />
+            <NumberField Label="Yağ" Unit="g" @bind-Value="_m.F" Bad="MacroFields.Bad(_m.F)" Placeholder="0" />
+        </div>
+        @if (!IsNew)
+        {
+            <div class="grid2">
+                <button type="button" class="btn secondary" disabled="@(Index <= 0)" @onclick="() => MoveAsync(-1)"><Icon Name="up" /> Yukarı</button>
+                <button type="button" class="btn secondary" disabled="@(Index >= State.Quick.Count - 1)" @onclick="() => MoveAsync(1)"><Icon Name="down" /> Aşağı</button>
+            </div>
+            <button type="button" class="btn danger" @onclick="DeleteAsync"><Icon Name="trash" /> Butonu sil</button>
+        }
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public QuickItem Item { get; set; } = default!;
+    [Parameter] public bool IsNew { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    Sheet _sheet = default!;
+    string _name = "", _meal = "";
+    MacroFields _m = new();
+
+    int Index => State.Quick.FindIndex(q => q.Id == Item.Id);
+
+    protected override void OnInitialized()
+    {
+        _name = Item.Name;
+        _meal = Item.Meal;
+        _m = IsNew ? new MacroFields() : MacroFields.From(Item.Kcal, Item.P, Item.C, Item.F);
+    }
+
+    bool CanSave => _m.Valid && _name.Trim().Length > 0;
+
+    async Task SaveAsync()
+    {
+        if (!CanSave) return;
+        var q = Item.Clone();
+        q.Name = _name.Trim();
+        q.Meal = _meal;
+        q.Kcal = _m.Kcal_; q.P = _m.P_; q.C = _m.C_; q.F = _m.F_;
+        await State.SaveQuickAsync(q);
+        await _sheet.CloseAsync();
+    }
+
+    Task MoveAsync(int delta) => State.MoveQuickAsync(Item, delta);
+
+    async Task DeleteAsync()
+    {
+        await _sheet.CloseAsync();
+        await State.DeleteQuickAsync(Item);
+    }
+}

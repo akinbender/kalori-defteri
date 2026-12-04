@@ -1,0 +1,77 @@
+@inject AppState State
+
+<Sheet @ref="_sheet" Title="@(IsNew ? "Antrenman" : "Antrenmanı düzenle")" DoneLabel="Kaydet"
+       DoneDisabled="!CanSave" OnDone="SaveAsync" OnClose="OnClose">
+    <div class="form">
+        <label class="field">
+            <span>Tür</span>
+            <div class="inp"><input type="text" placeholder="Ağırlık antrenmanı" @bind="_type" @bind:event="oninput" list="workout-types" /></div>
+            <datalist id="workout-types">
+                @foreach (var t in State.Workouts.Select(w => w.Type).Distinct().Take(12)) { <option value="@t"></option> }
+            </datalist>
+        </label>
+        <div class="chips">
+            @foreach (var t in Recent)
+            {
+                <button type="button" class="chip" aria-pressed="@(_type == t ? "true" : "false")" @onclick="() => _type = t">@t</button>
+            }
+        </div>
+        <div class="grid3">
+            <NumberField Label="Süre" Unit="dk" @bind-Value="_minutes" Bad="MacroFields.Bad(_minutes)" Placeholder="0" />
+            <NumberField Label="Ort. nabız" Unit="bpm" @bind-Value="_hr" Bad="MacroFields.Bad(_hr)" Placeholder="–" />
+            <NumberField Label="Bileklik" Unit="kcal" @bind-Value="_band" Bad="MacroFields.Bad(_band)" Placeholder="–" />
+        </div>
+        <p class="hint">Bileklik kalorisi bilgi içindir, kalori hedefine eklenmez.</p>
+        <label class="field">
+            <span>Tarih</span>
+            <div class="inp"><input type="date" value="@_date" @onchange="@(e => _date = e.Value?.ToString() ?? string.Empty)" /></div>
+        </label>
+        <label class="field">
+            <span>Not</span>
+            <div class="inp"><input type="text" placeholder="Maks. nabız, mesafe..." @bind="_note" @bind:event="oninput" /></div>
+        </label>
+        @if (!IsNew)
+        {
+            <button type="button" class="btn danger" @onclick="DeleteAsync"><Icon Name="trash" /> Sil</button>
+        }
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public Workout Workout { get; set; } = default!;
+    [Parameter] public bool IsNew { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    Sheet _sheet = default!;
+    string _type = "", _minutes = "", _hr = "", _band = "", _date = "", _note = "";
+
+    IEnumerable<string> Recent => State.Workouts.AsEnumerable().Reverse().Select(w => w.Type).Where(t => t.Length > 0).Distinct().Take(4);
+
+    protected override void OnInitialized()
+    {
+        _type = Workout.Type; _date = Workout.Date; _note = Workout.Note;
+        _minutes = Fmt.Field(Workout.Minutes);
+        _hr = Workout.AvgHr is { } h ? Fmt.Field(h) : "";
+        _band = Workout.BandKcal is { } b ? Fmt.Field(b) : "";
+    }
+
+    bool CanSave => _type.Trim().Length > 0 && Dates.TryParse(_date, out _) && !MacroFields.Bad(_minutes) && !MacroFields.Bad(_hr) && !MacroFields.Bad(_band);
+
+    static double? Opt(string s) => Fmt.TryParse(s, out var v) && v > 0 ? v : null;
+
+    async Task SaveAsync()
+    {
+        if (!CanSave) return;
+        var w = Workout.Clone();
+        w.Type = _type.Trim(); w.Date = _date; w.Note = _note.Trim();
+        w.Minutes = Opt(_minutes) ?? 0; w.AvgHr = Opt(_hr); w.BandKcal = Opt(_band);
+        await State.SaveWorkoutAsync(w);
+        await _sheet.CloseAsync();
+    }
+
+    async Task DeleteAsync()
+    {
+        await _sheet.CloseAsync();
+        await State.DeleteWorkoutAsync(Workout);
+    }
+}

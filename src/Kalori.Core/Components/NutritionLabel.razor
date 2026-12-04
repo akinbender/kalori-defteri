@@ -1,0 +1,39 @@
+@{
+    var left = Goal.Kcal - Total.Kcal;
+    var kcalBar = Calc.Bar(Total.Kcal, Goal.Kcal);
+}
+<section class="label" aria-label="Günün besin değerleri">
+    <div class="label-head">
+        <h2>Besin Değerleri</h2>
+        <span>@Count öğe</span>
+    </div>
+    <div class="rule thick"></div>
+    <div class="label-cal">
+        <div>
+            <span class="label-cal-name">Kalori</span>
+            <span class="label-cal-goal">Hedef @Fmt.Int(Goal.Kcal) kcal</span>
+        </div>
+        <div class="label-cal-num">@Fmt.Int(Total.Kcal)</div>
+    </div>
+    <div class="label-left @(kcalBar.Over ? "over" : "")">
+        @if (left >= 0)
+        {
+            <span>Kalan</span><strong>@Fmt.Int(left) kcal</strong>
+        }
+        else
+        {
+            <span>Aşılan</span><strong>@Fmt.Int(-left) kcal</strong>
+        }
+    </div>
+    <div class="rule mid"></div>
+    <MacroRow Name="Kalori" Value="Total.Kcal" Goal="Goal.Kcal" Unit="kcal" />
+    <MacroRow Name="Protein" Value="Total.P" Goal="Goal.P" NeverOver="true" />
+    <MacroRow Name="Karbonhidrat" Value="Total.C" Goal="Goal.C" />
+    <MacroRow Name="Yağ" Value="Total.F" Goal="Goal.F" />
+</section>
+
+@code {
+    [Parameter] public Macros Total { get; set; }
+    [Parameter] public Goal Goal { get; set; } = Calc.FallbackGoal;
+    [Parameter] public int Count { get; set; }
+}

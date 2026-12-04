@@ -1,0 +1,256 @@
+@inject AppState State
+@inject IEstimator Estimator
+@inject IPlatform Platform
+
+<Sheet @ref="_sheet" Title="@(IsNew ? "Yeni kayıt" : "Kaydı düzenle")" DoneLabel="@(IsNew ? "Ekle" : "Kaydet")"
+       DoneDisabled="!CanSave" OnDone="SaveAsync" OnClose="OnClose">
+    <div class="form">
+        <label class="field">
+            <span>Ne yedin?</span>
+            <div class="inp">
+                <textarea rows="2" placeholder="Örn. 45 g yulaf, 1 ölçek protein tozu, 200 g süt" enterkeyhint="done"
+                          value="@_desc" @oninput="OnDescInput"></textarea>
+            </div>
+        </label>
+
+        @if (_lines.Count > 0 || _unknown.Count > 0)
+        {
+            <div class="lines" aria-live="polite">
+                @foreach (var l in _lines)
+                {
+                    <div class="line">
+                        <span class="line-name">@l.Name<small>@Amount(l)@(l.Estimated ? " · tahmin" : "")</small></span>
+                        <span class="line-kcal">@Fmt.Int(l.Kcal)</span>
+                    </div>
+                }
+                @foreach (var u in _unknown)
+                {
+                    <div class="line unknown">
+                        <span class="line-name">@u<small>Kütüphanede yok</small></span>
+                        <button type="button" class="link small" @onclick="() => AddFood(u)">Yiyecek ekle</button>
+                    </div>
+                }
+            </div>
+        }
+
+        <div class="grid2">
+            <label class="btn secondary filebtn @(Estimator.Ready && !_busy ? "" : "off")">
+                @if (_busy) { <span class="spinner"></span> } else { <Icon Name="camera" /> }
+                Fotoğraf
+                <input type="file" accept="image/*" @ref="_photo" @onchange="PhotoAsync" disabled="@(!Estimator.Ready || _busy)" />
+            </label>
+            <button type="button" class="btn secondary" disabled="@(!Estimator.Ready || _busy || _desc.Trim().Length == 0)" @onclick="EstimateTextAsync">
+                <Icon Name="spark" /> Hesapla
+            </button>
+        </div>
+        @if (_note is not null)
+        {
+            <p class="hint @(_noteBad ? "bad" : "")">@_note</p>
+        }
+        else if (!Estimator.Ready)
+        {
+            <p class="hint">Kütüphanedeki yiyecekler internetsiz hesaplanır. Fotoğraf ve "Hesapla" için bilgisayardaki servis açık olmalı.</p>
+        }
+
+        <div>
+            <span class="field-label">Öğün</span>
+            <div class="chips" role="group" aria-label="Öğün">
+                @foreach (var meal in Meals.All)
+                {
+                    <button type="button" class="chip" aria-pressed="@(_meal == meal ? "true" : "false")" @onclick="() => _meal = meal">@meal</button>
+                }
+            </div>
+        </div>
+
+        <NumberField Label="Kalori" Unit="kcal" Value="@_m.Kcal" ValueChanged="v => Manual(() => _m.Kcal = v)" Bad="MacroFields.Bad(_m.Kcal)"
+                     Placeholder="@(_m.FromMacros > 0 ? Fmt.Int(_m.FromMacros) : "0")" />
+        <div class="grid3">
+            <NumberField Label="Protein" Unit="g" Value="@_m.P" ValueChanged="v => Manual(() => _m.P = v)" Bad="MacroFields.Bad(_m.P)" Placeholder="0" />
+            <NumberField Label="Karb." Unit="g" Value="@_m.C" ValueChanged="v => Manual(() => _m.C = v)" Bad="MacroFields.Bad(_m.C)" Placeholder="0" />
+            <NumberField Label="Yağ" Unit="g" Value="@_m.F" ValueChanged="v => Manual(() => _m.F = v)" Bad="MacroFields.Bad(_m.F)" Placeholder="0" />
+        </div>
+        @if (_manual && _lines.Count > 0)
+        {
+            <button type="button" class="link small" @onclick="UseLines">Değerleri kalemlerden yeniden hesapla</button>
+        }
+        else if (_m.Kcal.Trim().Length == 0 && _m.FromMacros > 0)
+        {
+            <p class="hint">Kalori boş kalırsa makrolardan hesaplanır: @Fmt.Int(_m.FromMacros) kcal.</p>
+        }
+
+        <label class="field">
+            <span>Tarih</span>
+            <div class="inp"><input type="date" value="@_date" @onchange="@(e => _date = e.Value?.ToString() ?? string.Empty)" /></div>
+        </label>
+
+        @if (!IsNew)
+        {
+            <button type="button" class="btn danger" @onclick="DeleteAsync"><Icon Name="trash" /> Kaydı sil</button>
+        }
+    </div>
+</Sheet>
+
+@if (_newFood is not null)
+{
+    <FoodSheet Food="_newFood" IsNew="true" OnClose="FoodClosed" />
+}
+
+@code {
+    [Parameter, EditorRequired] public Entry Entry { get; set; } = default!;
+    [Parameter] public bool IsNew { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    Sheet _sheet = default!;
+    ElementReference _photo;
+    string _desc = "", _meal = Meals.Snack, _date = "";
+    MacroFields _m = new();
+    List<FoodLine> _lines = [];
+    List<string> _unknown = [];
+    bool _busy, _noteBad, _manual, _fromAi;
+    string? _note;
+    Food? _newFood;
+
+    protected override void OnInitialized()
+    {
+        _desc = Entry.Desc;
+        _meal = Entry.Meal;
+        _date = Entry.Date;
+        _lines = Entry.Items?.ToList() ?? [];
+        _fromAi = _lines.Any(l => l.Estimated);
+        _m = IsNew && Entry.Kcal == 0 ? new MacroFields() : MacroFields.From(Entry.Kcal, Entry.P, Entry.C, Entry.F);
+        // Eski kayıt elle girilmiş değerlerle gelir: kullanıcı açıklamayı değiştirmedikçe dokunulmaz.
+        _manual = !IsNew;
+        _ = Estimator.CheckAsync().ContinueWith(_ => InvokeAsync(StateHasChanged));
+    }
+
+    bool CanSave => _m.Valid && Dates.TryParse(_date, out _) && (_desc.Trim().Length > 0 || _m.Kcal_ > 0);
+
+    static string Amount(FoodLine l) =>
+        l.Unit is "g" or "ml" or "" ? $"{Fmt.Dec(l.Amount)} {(l.Unit == "ml" ? "ml" : "g")}"
+        : $"{Fmt.Dec(l.Qty)} {l.Unit} ({Fmt.Dec(l.Amount)} g)";
+
+    void OnDescInput(ChangeEventArgs e)
+    {
+        _desc = e.Value?.ToString() ?? "";
+        _fromAi = false;
+        _note = null;
+        _manual = false;
+        Reparse();
+    }
+
+    // Metni kütüphaneye göre çöz: bulunan kalemler grama göre hesaplanır, bulunmayanlar listelenir.
+    void Reparse()
+    {
+        if (_fromAi) return;
+        var parts = State.ParseFoods(_desc);
+        _lines = [];
+        _unknown = [];
+        foreach (var p in parts)
+        {
+            if (p.Food is { } food && p.Amount is { } amount) _lines.Add(FoodMath.Line(food, p.Qty, p.Unit, amount));
+            else if (parts.Count > 1 || p.Food is not null || char.IsDigit(p.Text.FirstOrDefault())) _unknown.Add(p.Text);
+        }
+        if (_lines.Count == 0) _unknown.Clear();   // serbest metin ("tavuk döner"): uyarı gösterme
+        if (!_manual) UseLines();
+    }
+
+    void UseLines()
+    {
+        if (_lines.Count == 0) return;
+        var t = FoodMath.Sum(_lines);
+        _m = MacroFields.From(t.Kcal, t.P, t.C, t.F);
+        _manual = false;
+    }
+
+    void Manual(Action set)
+    {
+        set();
+        _manual = true;
+    }
+
+    async Task PhotoAsync()
+    {
+        _busy = true; _note = null;
+        var photo = await Platform.ReadImageAsync(_photo);
+        if (photo is null)
+        {
+            _busy = false;
+            Say("Fotoğraf okunamadı.", bad: true);
+            return;
+        }
+        StateHasChanged();
+        await ApplyAsync(await Estimator.EstimateAsync(_desc, photo, State.Foods));
+    }
+
+    async Task EstimateTextAsync()
+    {
+        _busy = true; _note = null;
+        await ApplyAsync(await Estimator.EstimateAsync(_desc, null, State.Foods));
+    }
+
+    async Task ApplyAsync(MealResult? result)
+    {
+        _busy = false;
+        if (result is null || result.Items.Count == 0)
+        {
+            Say("Hesaplanamadı. Değerleri elle girebilirsin.", bad: true);
+            await Task.CompletedTask;
+            return;
+        }
+        _lines = EstimateMapping.Lines(result, State.Foods);
+        _unknown = [];
+        _fromAi = true;
+        if (_desc.Trim().Length == 0 && result.Desc.Length > 0) _desc = result.Desc;
+        _manual = false;
+        UseLines();
+        var fromLibrary = _lines.Count(l => !l.Estimated);
+        var text = fromLibrary > 0 ? $"{fromLibrary} kalem kütüphaneden, kalanı tahmin." : "Tahmini değerler.";
+        Say(result.Note.Length > 0 ? $"{text} {result.Note}" : $"{text} Kaydetmeden önce kontrol et.", bad: false);
+    }
+
+    void Say(string text, bool bad)
+    {
+        _note = text;
+        _noteBad = bad;
+    }
+
+    static readonly string[] Measures = ["g", "gr", "gram", "ml", "adet", "dilim", "kase", "kasik", "bardak", "porsiyon", "tabak", "avuc", "olcek", "tane"];
+
+    // "1 dilim karpuz" -> yeni yiyecek adı "Karpuz"
+    void AddFood(string text)
+    {
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        while (words.Count > 1 && (char.IsDigit(words[0][0]) || Measures.Contains(Logic.Text.Fold(words[0])))) words.RemoveAt(0);
+        var name = string.Join(' ', words);
+        _newFood = new Food { Name = name.Length > 0 ? char.ToUpperInvariant(name[0]) + name[1..] : "" };
+    }
+
+    void FoodClosed()
+    {
+        _newFood = null;
+        _fromAi = false;
+        Reparse();
+    }
+
+    async Task SaveAsync()
+    {
+        if (!CanSave) return;
+        var e = Entry.Clone();
+        e.Desc = _desc.Trim().Length > 0 ? _desc.Trim() : _meal;
+        e.Meal = _meal;
+        e.Date = _date;
+        e.Kcal = _m.Kcal_; e.P = _m.P_; e.C = _m.C_; e.F = _m.F_;
+        e.Items = _lines.Count > 0 ? [.. _lines] : null;
+        if (e.Date != Entry.Date) e.Ts = 0;
+        await State.SaveEntryAsync(e);
+        if (IsNew && e.Date == State.Selected) State.Say("Eklendi");
+        else if (e.Date != State.Selected) State.Say($"{Dates.DayMonth(Dates.Parse(e.Date))} gününe kaydedildi");
+        await _sheet.CloseAsync();
+    }
+
+    async Task DeleteAsync()
+    {
+        await _sheet.CloseAsync();
+        await State.DeleteEntryAsync(Entry);
+    }
+}

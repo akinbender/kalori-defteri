@@ -1,0 +1,221 @@
+@inherits StateComponent
+
+@{
+    var current = State.GoalFor(State.Today);
+}
+
+<header class="bar">
+    <div class="bar-title">
+        <h1>Ayarlar</h1>
+        <p>Hedefler, hızlı ekle ve veriler</p>
+    </div>
+</header>
+
+<main class="content">
+    <section class="set">
+        <h2 class="set-title">Profil ve yiyecekler</h2>
+        <div class="list">
+            <button type="button" class="row" @onclick="() => _profile = true">
+                <span class="row-main">Profil ve hedef formülü
+                    <small>@Fmt.Dec(State.Profile.HeightCm) cm · @Fmt.Dec(State.Profile.Age) yaş · aktivite @Fmt.Dec(State.Profile.Activity) · %@Fmt.Dec(State.Profile.Deficit * 100) açık · tartı günü @WeighDayName</small>
+                </span>
+                <Icon Name="more" />
+            </button>
+            <button type="button" class="row" @onclick="() => _foods = true">
+                <span class="row-main">Yiyecek kütüphanesi<small>Etiket değerleri; kayıt eklerken grama göre hesaplanır</small></span>
+                <span class="row-side">@State.Foods.Count</span>
+                <Icon Name="more" />
+            </button>
+            <button type="button" class="row" @onclick="CheckAiAsync">
+                <span class="row-main">Fotoğrafla tahmin
+                    <small>@(Estimator.Ready ? "Bilgisayardaki servis hazır." : "Servis kapalı ya da erişilemiyor. Elle giriş ve kütüphane çalışır.")</small>
+                </span>
+                <span class="row-side">@(Estimator.Ready ? "Açık" : "Kapalı")</span>
+            </button>
+        </div>
+    </section>
+
+    <section class="set">
+        <h2 class="set-title">Hedef geçmişi</h2>
+        <div class="list">
+            @foreach (var g in State.Goals.AsEnumerable().Reverse())
+            {
+                <button type="button" class="row" @onclick="() => { _goal = g; _goalNew = false; }">
+                    <span class="row-main">
+                        @Dates.Dotted(g.From) itibarıyla
+                        <small>@if (ReferenceEquals(g, current)) { <em class="now">Geçerli · </em> }P @Fmt.Int(g.P) · K @Fmt.Int(g.C) · Y @Fmt.Int(g.F)</small>
+                    </span>
+                    <span class="row-side">@Fmt.Int(g.Kcal) kcal</span>
+                    <Icon Name="more" />
+                </button>
+            }
+            <button type="button" class="row" @onclick="NewGoal">
+                <span class="row-main">Yeni hedef ekle</span>
+                <Icon Name="plus" />
+            </button>
+        </div>
+        <p class="set-note">Her hedef kendi tarihinden itibaren geçerlidir. Yeni hedef girince eski günlerin hedefi değişmez.</p>
+    </section>
+
+    <section class="set">
+        <h2 class="set-title">Hızlı ekle butonları</h2>
+        <div class="list">
+            @foreach (var q in State.Quick)
+            {
+                <button type="button" class="row" @onclick="() => { _quick = q; _quickNew = false; }">
+                    <span class="row-main">
+                        @q.Name
+                        <small>@(q.Meal.Length > 0 ? q.Meal : "Saate göre") · P @Fmt.Int(q.P) · K @Fmt.Int(q.C) · Y @Fmt.Int(q.F)</small>
+                    </span>
+                    <span class="row-side">@Fmt.Int(q.Kcal)</span>
+                    <Icon Name="more" />
+                </button>
+            }
+            <button type="button" class="row" @onclick="() => { _quick = new QuickItem(); _quickNew = true; }">
+                <span class="row-main">Yeni buton ekle</span>
+                <Icon Name="plus" />
+            </button>
+        </div>
+        <p class="set-note">Herhangi bir kayda dokunup "Hızlı ekleye kaydet" diyerek de buton oluşturabilirsin.</p>
+    </section>
+
+    <section class="set">
+        <h2 class="set-title">Veri</h2>
+        <div class="list">
+            <label class="row">
+                <span class="row-main">Excel'den içe aktar<small>kalori_takip.xlsx; aynı kayıtlar iki kez eklenmez</small></span>
+                <Icon Name="upload" />
+                <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @ref="_xlsx" @onchange="ImportXlsxAsync" />
+            </label>
+            <button type="button" class="row" @onclick="State.ExportXlsxAsync">
+                <span class="row-main">Excel olarak dışa aktar<small>Tarih, Öğün, İçerik, Kalori, Protein, Karbonhidrat, Yağ</small></span>
+                <Icon Name="download" />
+            </button>
+            <button type="button" class="row" @onclick="State.ExportBackupAsync">
+                <span class="row-main">JSON yedeği indir<small>Kayıtlar, tartılar, hedefler ve butonlar</small></span>
+                <Icon Name="download" />
+            </button>
+            <label class="row">
+                <span class="row-main">Yedekten geri yükle<small>Mevcut verilerin yerine geçer</small></span>
+                <Icon Name="upload" />
+                <input type="file" accept=".json,application/json" @ref="_json" @onchange="PickBackupAsync" />
+            </label>
+            <div class="row">
+                <span class="row-main">Kalıcı depolama<small>@(State.Persisted ? "Tarayıcı verileri silmeyecek." : "Tarayıcı izin vermedi; düzenli yedek almanı öneririm.")</small></span>
+                <span class="row-side">@(State.Persisted ? "Açık" : "Kapalı")</span>
+            </div>
+            <button type="button" class="row danger" @onclick="() => _confirmClear = true">
+                <span class="row-main">Tüm kayıtları sil</span>
+                <Icon Name="trash" />
+            </button>
+        </div>
+        <p class="set-note">Veriler yalnızca bu cihazda, tarayıcının IndexedDB deposunda durur. @State.Entries.Count kayıt, @State.Weights.Count tartı.</p>
+    </section>
+
+    <section class="set">
+        <h2 class="set-title">Görünüm</h2>
+        <div class="seg" role="group" aria-label="Tema">
+            @foreach (var (key, name) in Themes)
+            {
+                <button type="button" aria-pressed="@(State.Theme == key ? "true" : "false")" @onclick="() => State.SetThemeAsync(key)">@name</button>
+            }
+        </div>
+    </section>
+
+    <p class="about">Kalori defteri · internetsiz çalışır</p>
+</main>
+
+@if (_profile)
+{
+    <ProfileSheet OnClose="() => _profile = false" />
+}
+@if (_foods)
+{
+    <FoodsSheet OnClose="() => _foods = false" />
+}
+@if (_goal is not null)
+{
+    <GoalSheet Goal="_goal" IsNew="_goalNew" OnClose="() => _goal = null" />
+}
+@if (_quick is not null)
+{
+    <QuickSheet Item="_quick" IsNew="_quickNew" OnClose="() => _quick = null" />
+}
+@if (_restore is { } backup)
+{
+    <ActionSheet Heading="Yedekten geri yüklensin mi?"
+                 Detail="@($"Yedekte {backup.Entries.Count} kayıt, {backup.Weights.Count} tartı var. Şu anki {State.Entries.Count} kayıt silinecek.")"
+                 Items="@([new ActionSheet.Item("Geri yükle", "upload", () => RestoreAsync(backup), Danger: true)])"
+                 OnClose="() => _restore = null" />
+}
+@if (_confirmClear)
+{
+    <ActionSheet Heading="Tüm kayıtlar silinsin mi?"
+                 Detail="@($"{State.Entries.Count} kayıt ve {State.Weights.Count} tartı silinir. Hedefler ve butonlar kalır. Geri alınamaz; önce yedek alabilirsin.")"
+                 Items="@([
+                     new ActionSheet.Item("Önce yedek indir", "download", State.ExportBackupAsync),
+                     new ActionSheet.Item("Tümünü sil", "trash", ClearAsync, Danger: true),
+                 ])"
+                 OnClose="() => _confirmClear = false" />
+}
+
+@code {
+    static readonly (string, string)[] Themes = [("system", "Sistem"), ("light", "Açık"), ("dark", "Koyu")];
+
+    [Inject] IEstimator Estimator { get; set; } = default!;
+
+    bool _profile, _foods;
+
+    string WeighDayName => Dates.Weekday(new DateOnly(2026, 11, 29).AddDays(State.Profile.WeighDay));   // 29.11.2026 pazar
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Estimator.CheckAsync();
+    }
+
+    async Task CheckAiAsync()
+    {
+        var ready = await Estimator.CheckAsync();
+        State.Say(ready ? "Fotoğraf servisi hazır" : "Fotoğraf servisine ulaşılamadı");
+    }
+
+    Goal? _goal;
+    bool _goalNew;
+    QuickItem? _quick;
+    bool _quickNew;
+    Backup? _restore;
+    bool _confirmClear;
+    ElementReference _xlsx, _json;
+
+    void NewGoal()
+    {
+        var c = State.GoalFor(State.Today);
+        _goal = new Goal { From = State.Today, Kcal = c.Kcal, P = c.P, C = c.C, F = c.F };
+        _goalNew = true;
+    }
+
+    async Task ImportXlsxAsync()
+    {
+        var (_, message) = await DataImport.XlsxAsync(State, Platform, _xlsx);
+        State.Say(message);
+    }
+
+    async Task PickBackupAsync()
+    {
+        var backup = await DataImport.ReadBackupAsync(Platform, _json);
+        if (backup is null) State.Say("Bu dosya geçerli bir yedek değil.");
+        else _restore = backup;
+    }
+
+    async Task RestoreAsync(Backup backup)
+    {
+        await State.RestoreAsync(backup);
+        State.Say("Yedek geri yüklendi");
+    }
+
+    async Task ClearAsync()
+    {
+        await State.ClearAllAsync();
+        State.Say("Kayıtlar silindi");
+    }
+}

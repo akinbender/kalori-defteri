@@ -1,0 +1,303 @@
+@inherits StateComponent
+
+@{
+    var weights = State.Weights;
+    var last = weights.Count > 0 ? weights[^1] : null;
+    var prev = weights.Count > 1 ? weights[^2] : null;
+    var first = weights.Count > 0 ? weights[0] : null;
+    var fasted = State.Body.Where(b => b.Fasted).ToList();
+    var latest = State.LatestBody;
+    var before = latest is null ? null : fasted.LastOrDefault(b => string.CompareOrdinal(b.Date, latest.Date) < 0);
+    var series = Series();
+    var calc = fasted.Count > 0 ? State.GoalFromBody(fasted[^1]) : null;
+    var current = State.GoalFor(State.Today);
+}
+
+<header class="bar">
+    <div class="bar-title">
+        <h1>Vücut</h1>
+        <p>@(latest is null ? (last is null ? "Henüz ölçüm yok" : $"Son tartı {Dates.DayMonth(Dates.Parse(last.Date))}") : $"Son S400 ölçümü {Dates.DayMonth(Dates.Parse(latest.Date))}")</p>
+    </div>
+</header>
+
+<main class="content">
+    @if (State.WeighInDue)
+    {
+        <section class="banner">
+            <b>Bugün tartı günü</b>
+            <span>Aç karnına S400 ölçümünü ekle; hedefler bu ölçümle yeniden hesaplanır.</span>
+            <button type="button" class="btn" @onclick="NewBody"><Icon Name="weight" /> S400 ölçümü ekle</button>
+        </section>
+    }
+
+    <section class="label" aria-label="Kilo özeti">
+        <div class="label-head">
+            <h2>Güncel kilo</h2>
+            <span>@weights.Count tartı</span>
+        </div>
+        <div class="rule thick"></div>
+        <div class="weight-now">
+            <strong>@(last is null ? "–" : Fmt.One(last.Kg))<span>kg</span></strong>
+            @if (last is not null)
+            {
+                <p>
+                    @if (prev is not null) { <span>Öncekine göre <b>@Fmt.Signed(last.Kg - prev.Kg) kg</b></span><br /> }
+                    @if (first is not null && first != last) { <span>Başlangıca göre <b>@Fmt.Signed(last.Kg - first.Kg) kg</b></span> }
+                </p>
+            }
+        </div>
+        @if (State.Body.Count > 0)
+        {
+            <div class="seg small" role="group" aria-label="Grafik">
+                @foreach (var (key, name) in ChartKinds)
+                {
+                    <button type="button" aria-pressed="@(_chart == key ? "true" : "false")" @onclick="() => _chart = key">@name</button>
+                }
+            </div>
+        }
+        @if (series.Count >= 2)
+        {
+            <div class="rule mid" style="margin-top:10px"></div>
+            @Chart(series, _chart == "weight" ? "kg" : _chart == "fatPct" ? "%" : "kg")
+        }
+    </section>
+
+    @if (latest is not null)
+    {
+        <section class="block">
+            <div class="block-head">
+                <h2>S400</h2>
+                <span class="muted">@Dates.Dotted(latest.Date)@(latest.Time.Length > 0 ? " " + latest.Time : "")@(latest.Fasted ? " · aç" : " · tok")</span>
+            </div>
+            <div class="metrics">
+                @foreach (var f in BodyField.All)
+                {
+                    if (f.Get(latest) is not { } v) continue;
+                    var old = before is null ? null : f.Get(before);
+                    var diff = old is { } o ? v - o : (double?)null;
+                    var good = diff is { } d && Math.Abs(d) >= 0.05 ? (f.LowerIsBetter ? d < 0 : d > 0) : (bool?)null;
+                    <div class="metric">
+                        <span>@f.Label</span>
+                        <b>@f.Format(v)<i>@f.Unit</i></b>
+                        @if (diff is { } dd && Math.Abs(dd) >= 0.05)
+                        {
+                            <small class="@(good == true ? "up" : good == false ? "down" : "")">@(f.Digits == 0 ? (dd > 0 ? "+" : "−") + Fmt.Int(Math.Abs(dd)) : Fmt.Signed(dd))</small>
+                        }
+                    </div>
+                }
+            </div>
+            @if (before is not null)
+            {
+                <p class="set-note">Değişimler @Dates.Dotted(before.Date) tarihli aç ölçüme göre.</p>
+            }
+        </section>
+    }
+
+    @if (calc is not null)
+    {
+        <section class="block">
+            <div class="block-head"><h2>Hedef hesabı</h2></div>
+            <div class="calc">
+                <div><span>Ölçüm</span><b>@Dates.Dotted(fasted[^1].Date) · @Fmt.One(calc.WeightKg) kg@(calc.LeanKg is { } lk ? $" · yağsız {Fmt.One(lk)} kg" : "")</b></div>
+                <div><span>BMR</span><b>@Fmt.Int(calc.Bmr) kcal</b><small>@calc.BmrMethod</small></div>
+                <div><span>Bakım</span><b>@Fmt.Int(calc.Maintenance) kcal</b><small>× @Fmt.Dec(State.Profile.Activity) aktivite</small></div>
+                <div><span>Hedef</span><b>@Fmt.Int(calc.Goal.Kcal) kcal</b><small>%@Fmt.Int(State.Profile.Deficit * 100) açık · P @Fmt.Int(calc.Goal.P) · K @Fmt.Int(calc.Goal.C) · Y @Fmt.Int(calc.Goal.F)</small></div>
+            </div>
+            @if (!GoalFormula.SameTargets(current, calc.Goal))
+            {
+                <p class="set-note">Şu anki hedef @Fmt.Int(current.Kcal) kcal (@Dates.Dotted(current.From) itibarıyla).</p>
+                <button type="button" class="btn secondary" @onclick="() => State.ApplyGoalFromAsync(fasted[^1], announce: true)">Hedefi bu ölçümle güncelle</button>
+            }
+            else
+            {
+                <p class="set-note">Şu anki hedef bu ölçümle hesaplanan değerlerle aynı.</p>
+            }
+        </section>
+    }
+
+    <section class="block">
+        <div class="grid2">
+            <button type="button" class="btn" @onclick="NewBody"><Icon Name="plus" /> S400 ölçümü</button>
+            <button type="button" class="btn secondary" @onclick="() => _weightOpen = !_weightOpen">Yalnızca kilo</button>
+        </div>
+        @if (_weightOpen)
+        {
+            <div class="weigh-form" style="margin-top:12px">
+                <label class="field">
+                    <span>Tarih</span>
+                    <div class="inp"><input type="date" value="@_date" @onchange="@(e => _date = e.Value?.ToString() ?? string.Empty)" /></div>
+                </label>
+                <NumberField Label="Kilo" Unit="kg" @bind-Value="_kg" Placeholder="@(last is null ? "0,0" : Fmt.One(last.Kg))" Bad="@(_kg.Length > 0 && !ValidKg)" />
+                <button type="button" class="btn" disabled="@(!ValidKg || !Dates.TryParse(_date, out _))" @onclick="SaveWeightAsync">
+                    @(weights.Any(w => w.Date == _date) ? "Tartıyı güncelle" : "Kaydet")
+                </button>
+            </div>
+        }
+    </section>
+
+    @if (State.Body.Count > 0)
+    {
+        <section class="block">
+            <div class="block-head"><h2>S400 ölçümleri</h2></div>
+            <div class="list">
+                @foreach (var b in State.Body.AsEnumerable().Reverse())
+                {
+                    var d = Dates.Parse(b.Date);
+                    <button type="button" class="row" @onclick="() => { _body = b; _bodyNew = false; }">
+                        <span class="row-main">
+                            @Dates.Dotted(d) <span class="muted" style="font-weight:450;font-size:13px">@Dates.WeekdayShort(d)@(b.Fasted ? "" : " · tok")</span>
+                            <small>@Summary(b)</small>
+                        </span>
+                        <span class="row-side">@(b.Weight is { } w ? Fmt.One(w) + " kg" : "")</span>
+                        <Icon Name="more" />
+                    </button>
+                }
+            </div>
+        </section>
+    }
+
+    @if (weights.Count > 0)
+    {
+        <section class="block">
+            <div class="block-head"><h2>Tartılar</h2></div>
+            <div class="list">
+                @for (var i = weights.Count - 1; i >= 0; i--)
+                {
+                    var w = weights[i];
+                    var older = i > 0 ? weights[i - 1] : null;
+                    var d = Dates.Parse(w.Date);
+                    <button type="button" class="wrow" @onclick="() => _action = w">
+                        <span class="wrow-date">@Dates.Dotted(d)<span>@Dates.WeekdayShort(d)</span></span>
+                        <span class="wrow-kg">@Fmt.One(w.Kg) kg</span>
+                        <span class="wrow-diff">@(older is null ? "" : Fmt.Signed(w.Kg - older.Kg))</span>
+                        <Icon Name="more" />
+                    </button>
+                }
+            </div>
+        </section>
+    }
+</main>
+
+@if (_body is not null)
+{
+    <BodySheet Measurement="_body" IsNew="_bodyNew" OnClose="() => _body = null" />
+}
+
+@if (_action is { } a)
+{
+    <ActionSheet Heading="@($"{Fmt.One(a.Kg)} kg")" Detail="@Dates.Long(Dates.Parse(a.Date))" OnClose="() => _action = null"
+                 Items="@([
+                     new ActionSheet.Item("Düzenle", "edit", () => { _date = a.Date; _kg = Fmt.One(a.Kg); _weightOpen = true; return Task.CompletedTask; }),
+                     new ActionSheet.Item("Sil", "trash", () => State.DeleteWeightAsync(a), Danger: true),
+                 ])" />
+}
+
+@code {
+    static readonly (string, string)[] ChartKinds = [("weight", "Kilo"), ("fatPct", "Yağ %"), ("muscleMass", "Kas"), ("leanMass", "Yağsız")];
+
+    string _date = "", _kg = "", _chart = "weight";
+    Weight? _action;
+    BodyMeasurement? _body;
+    bool _bodyNew, _weightOpen;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        _date = State.Today;
+    }
+
+    bool ValidKg => Fmt.TryParse(_kg, out var kg) && kg is >= 20 and <= 400;
+
+    void NewBody()
+    {
+        _body = new BodyMeasurement { Date = State.Today, Fasted = true };
+        _bodyNew = true;
+    }
+
+    static string Summary(BodyMeasurement b)
+    {
+        var parts = new List<string>();
+        if (b.FatPct is { } fp) parts.Add($"yağ %{Fmt.One(fp)}");
+        if (b.MuscleMass is { } mm) parts.Add($"kas {Fmt.One(mm)} kg");
+        if (b.LeanMass is { } lm) parts.Add($"yağsız {Fmt.One(lm)} kg");
+        if (b.VisceralFat is { } vf) parts.Add($"iç yağ {Fmt.Int(vf)}");
+        return string.Join(" · ", parts);
+    }
+
+    List<(double Day, double Value)> Series()
+    {
+        if (_chart == "weight")
+            return State.Weights.Select(w => ((double)Dates.Parse(w.Date).DayNumber, w.Kg)).ToList();
+        var field = BodyField.All.First(f => f.Key == _chart);
+        return State.Body.Where(b => b.Fasted && field.Get(b) is not null)
+            .Select(b => ((double)Dates.Parse(b.Date).DayNumber, field.Get(b)!.Value)).ToList();
+    }
+
+    async Task SaveWeightAsync()
+    {
+        if (!ValidKg || !Fmt.TryParse(_kg, out var kg)) return;
+        await State.SaveWeightAsync(_date, Math.Round(kg, 2));
+        State.Say($"{Fmt.One(kg)} kg kaydedildi");
+        _kg = "";
+        _date = State.Today;
+        _weightOpen = false;
+    }
+
+    // Basit çizgi grafiği: x tarih, y değer. Kenarlarda küçük pay bırakılır.
+    static RenderFragment Chart(List<(double Day, double Value)> points, string unit) => builder =>
+    {
+        const double W = 340, H = 150, L = 30, R = 10, T = 12, B = 24;
+        var x0 = points[0].Day; var x1 = Math.Max(points[^1].Day, x0 + 1);
+        var min = points.Min(p => p.Value); var max = points.Max(p => p.Value);
+        var pad = Math.Max(0.4, (max - min) * 0.15);
+        var lo = Math.Floor((min - pad) * 2) / 2; var hi = Math.Ceiling((max + pad) * 2) / 2;
+        double X(double d) => L + (d - x0) / (x1 - x0) * (W - L - R);
+        double Y(double v) => T + (hi - v) / (hi - lo) * (H - T - B);
+        string N(double v) => MacroRow.Css(Math.Round(v, 1));
+
+        var seq = 0;
+        builder.OpenElement(seq++, "svg");
+        builder.AddAttribute(seq++, "class", "chart");
+        builder.AddAttribute(seq++, "viewBox", $"0 0 {W} {H}");
+        builder.AddAttribute(seq++, "role", "img");
+        builder.AddAttribute(seq++, "aria-label", $"Grafik, {Fmt.One(points[0].Value)} {unit} değerinden {Fmt.One(points[^1].Value)} {unit} değerine");
+
+        for (var i = 0; i <= 2; i++)
+        {
+            var v = lo + (hi - lo) * i / 2;
+            builder.OpenElement(seq++, "line");
+            builder.AddAttribute(seq++, "class", "grid");
+            builder.AddAttribute(seq++, "x1", N(L)); builder.AddAttribute(seq++, "x2", N(W - R));
+            builder.AddAttribute(seq++, "y1", N(Y(v))); builder.AddAttribute(seq++, "y2", N(Y(v)));
+            builder.CloseElement();
+            builder.OpenElement(seq++, "text");
+            builder.AddAttribute(seq++, "x", "0"); builder.AddAttribute(seq++, "y", N(Y(v) + 4));
+            builder.AddContent(seq++, Fmt.One(v));
+            builder.CloseElement();
+        }
+
+        builder.OpenElement(seq++, "polyline");
+        builder.AddAttribute(seq++, "class", "line");
+        builder.AddAttribute(seq++, "points", string.Join(" ", points.Select(p => $"{N(X(p.Day))},{N(Y(p.Value))}")));
+        builder.CloseElement();
+
+        for (var i = 0; i < points.Count; i++)
+        {
+            builder.OpenElement(seq++, "circle");
+            builder.AddAttribute(seq++, "class", i == points.Count - 1 ? "dot last" : "dot");
+            builder.AddAttribute(seq++, "cx", N(X(points[i].Day))); builder.AddAttribute(seq++, "cy", N(Y(points[i].Value)));
+            builder.AddAttribute(seq++, "r", "4");
+            builder.CloseElement();
+        }
+
+        foreach (var (d, anchor) in new[] { (points[0].Day, "start"), (points[^1].Day, "end") })
+        {
+            builder.OpenElement(seq++, "text");
+            builder.AddAttribute(seq++, "x", N(X(d))); builder.AddAttribute(seq++, "y", N(H - 4));
+            builder.AddAttribute(seq++, "text-anchor", anchor);
+            builder.AddContent(seq++, Dates.Short(DateOnly.FromDayNumber((int)d)));
+            builder.CloseElement();
+        }
+        builder.CloseElement();
+    };
+}

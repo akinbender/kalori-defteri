@@ -1,0 +1,74 @@
+@inject AppState State
+
+<Sheet @ref="_sheet" Title="Profil" DoneLabel="Kaydet" DoneDisabled="!CanSave" OnDone="SaveAsync" OnClose="OnClose">
+    <div class="form">
+        <p class="hint">Hedef formülü Excel'deki Profil sayfasıyla aynı: BMR = 370 + 21,6 × yağsız kütle (S400 yoksa Mifflin-St Jeor), bakım = BMR × aktivite, hedef = bakım × (1 − açık). Protein ve yağ kiloya göre, kalan kalori karbonhidrat.</p>
+        <div class="grid2">
+            <NumberField Label="Boy" Unit="cm" @bind-Value="_t[0]" Bad="MacroFields.Bad(_t[0])" />
+            <NumberField Label="Yaş" @bind-Value="_t[1]" Bad="MacroFields.Bad(_t[1])" />
+            <NumberField Label="Aktivite çarpanı" @bind-Value="_t[2]" Bad="MacroFields.Bad(_t[2])" />
+            <NumberField Label="Kalori açığı" Unit="%" @bind-Value="_t[3]" Bad="MacroFields.Bad(_t[3])" />
+            <NumberField Label="Protein" Unit="g/kg" @bind-Value="_t[4]" Bad="MacroFields.Bad(_t[4])" />
+            <NumberField Label="Yağ" Unit="g/kg" @bind-Value="_t[5]" Bad="MacroFields.Bad(_t[5])" />
+        </div>
+        <div>
+            <span class="field-label">Cinsiyet (Mifflin-St Jeor)</span>
+            <div class="seg" role="group">
+                <button type="button" aria-pressed="@(_sex == 5 ? "true" : "false")" @onclick="() => _sex = 5">Erkek</button>
+                <button type="button" aria-pressed="@(_sex == -161 ? "true" : "false")" @onclick="() => _sex = -161">Kadın</button>
+            </div>
+        </div>
+        <div>
+            <span class="field-label">Haftalık aç tartı günü</span>
+            <div class="chips" role="group">
+                @foreach (var (day, name) in DayNames)
+                {
+                    <button type="button" class="chip" aria-pressed="@(_day == day ? "true" : "false")" @onclick="() => _day = day">@name</button>
+                }
+            </div>
+        </div>
+        <div>
+            <span class="field-label">Tartı gününde hedefi otomatik güncelle</span>
+            <div class="seg" role="group">
+                <button type="button" aria-pressed="@(_auto ? "true" : "false")" @onclick="() => _auto = true">Açık</button>
+                <button type="button" aria-pressed="@(!_auto ? "true" : "false")" @onclick="() => _auto = false">Kapalı</button>
+            </div>
+        </div>
+        <p class="hint">Açıkken: aç karnına S400 ölçümü tartı gününde (o gün kaçtıysa haftanın ilk aç ölçümünde) yeni hedef olur ve o günden itibaren geçerlidir. Eski günler değişmez.</p>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    static readonly (int, string)[] DayNames = [(1, "Pzt"), (2, "Sal"), (3, "Çar"), (4, "Per"), (5, "Cum"), (6, "Cmt"), (0, "Paz")];
+
+    Sheet _sheet = default!;
+    string[] _t = new string[6];
+    double _sex;
+    int _day;
+    bool _auto;
+
+    protected override void OnInitialized()
+    {
+        var p = State.Profile;
+        _t = [Fmt.Field(p.HeightCm), Fmt.Field(p.Age), Fmt.Field(p.Activity), Fmt.Field(p.Deficit * 100), Fmt.Field(p.ProteinPerKg), Fmt.Field(p.FatPerKg)];
+        _sex = p.SexOffset; _day = p.WeighDay; _auto = p.AutoGoals;
+    }
+
+    double V(int i) => Fmt.TryParse(_t[i], out var v) ? v : 0;
+
+    bool CanSave => _t.All(x => !MacroFields.Bad(x)) && V(0) > 100 && V(1) > 0 && V(2) >= 1 && V(2) <= 2.5 && V(3) < 50;
+
+    async Task SaveAsync()
+    {
+        if (!CanSave) return;
+        await State.SaveProfileAsync(new Profile
+        {
+            HeightCm = V(0), Age = V(1), Activity = V(2), Deficit = V(3) / 100, ProteinPerKg = V(4), FatPerKg = V(5),
+            SexOffset = _sex, WeighDay = _day, AutoGoals = _auto,
+        });
+        State.Say("Profil kaydedildi");
+        await _sheet.CloseAsync();
+    }
+}

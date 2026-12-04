@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Kalori defteri</title>
+    <meta name="description" content="İnternetsiz çalışan kişisel kalori ve kilo defteri." />
+    <!-- GitHub Pages iş akışı bunu depo adıyla değiştirir (/depo-adi/). -->
+    <base href="/" />
+
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Kalori" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="format-detection" content="telephone=no" />
+
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+    <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+    <link rel="preload" href="_content/Kalori.Core/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="_content/Kalori.Core/kalori.css" />
+
+    <script src="js/kalori-web.js"></script>
+    <script src="js/xlsx.mini.min.js" defer></script>
+</head>
+
+<body>
+    <div id="app">
+        <div class="splash"><div class="splash-mark"><b>Kalori defteri</b><i></i><span>Açılıyor</span></div></div>
+    </div>
+
+    <div class="update" id="update" role="alert" hidden>
+        <span>Güncelleme var</span>
+        <button type="button" id="update-reload">Yenile</button>
+    </div>
+
+    <div id="blazor-error-ui">
+        Bir hata oluştu.
+        <a href="." class="reload">Yeniden yükle</a>
+    </div>
+
+    <script src="_framework/blazor.webassembly.js"></script>
+    <script src="js/sw-register.js"></script>
+</body>
+
+</html>

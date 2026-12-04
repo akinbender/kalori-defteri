@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Kalori.Core</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.*" />
+  </ItemGroup>
+
+  <!-- Etiket değerleri (ileride Claude ile hesaplamada kullanılacak) derlemeye gömülür. -->
+  <ItemGroup>
+    <Content Remove="Config\**" />
+    <None Remove="Config\**" />
+    <EmbeddedResource Include="Config\nutrition.json" LogicalName="Kalori.Config.nutrition.json" />
+  </ItemGroup>
+
+</Project>

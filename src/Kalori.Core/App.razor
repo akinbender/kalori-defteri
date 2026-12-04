@@ -1,0 +1,69 @@
+@inherits StateComponent
+
+@if (!State.Loaded)
+{
+    <div class="splash"><div class="splash-mark"><b>Kalori defteri</b><i></i><span>Açılıyor</span></div></div>
+}
+else if (State.NeedsSetup)
+{
+    <SetupScreen />
+}
+else
+{
+    <div class="app">
+        @switch (State.Tab)
+        {
+            case Tab.Day: <DayScreen />; break;
+            case Tab.History: <HistoryScreen />; break;
+            case Tab.Weight: <BodyScreen />; break;
+            case Tab.Settings: <SettingsScreen />; break;
+        }
+    </div>
+    <nav class="tabs" aria-label="Bölümler">
+        <div class="tabs-inner">
+            @foreach (var (tab, name, icon) in Tabs)
+            {
+                <button type="button" class="tab" aria-current="@(State.Tab == tab ? "page" : null)" @onclick="() => Go(tab)">
+                    <Icon Name="@icon" />
+                    <span>@name</span>
+                </button>
+            }
+        </div>
+    </nav>
+}
+<ToastView />
+
+@code {
+    static readonly (Tab, string, string)[] Tabs =
+    [
+        (Tab.Day, "Gün", "day"),
+        (Tab.History, "Geçmiş", "history"),
+        (Tab.Weight, "Vücut", "weight"),
+        (Tab.Settings, "Ayarlar", "settings"),
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        base.OnInitialized();
+        await State.LoadAsync();
+        await Platform.SetThemeAsync(State.Theme);
+    }
+
+    Tab _shown = Tab.Day;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (State.Loaded && State.Tab != _shown)
+        {
+            _shown = State.Tab;
+            await Platform.ScrollTopAsync();
+        }
+    }
+
+    // Aynı sekmeye tekrar dokununca Gün ekranı bugüne döner.
+    void Go(Tab tab)
+    {
+        if (tab == Tab.Day && State.Tab == Tab.Day) State.SelectDate(State.Today);
+        State.SetTab(tab);
+    }
+}

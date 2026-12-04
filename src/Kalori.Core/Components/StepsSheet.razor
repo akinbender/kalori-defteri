@@ -1,0 +1,42 @@
+@inject AppState State
+
+<Sheet @ref="_sheet" Title="Adım" DoneLabel="Kaydet" DoneDisabled="!CanSave" OnDone="SaveAsync" OnClose="OnClose">
+    <div class="form">
+        <p class="hint">@Dates.Long(Dates.Parse(Date)) · bileklik verisi</p>
+        <NumberField Label="Adım" @bind-Value="_steps" Bad="MacroFields.Bad(_steps)" Placeholder="0" />
+        <div class="grid2">
+            <NumberField Label="Mesafe" Unit="km" @bind-Value="_km" Bad="MacroFields.Bad(_km)" Placeholder="–" />
+            <NumberField Label="Günlük toplam" Unit="kcal" @bind-Value="_band" Bad="MacroFields.Bad(_band)" Placeholder="–" />
+        </div>
+        <p class="hint">Bileklik kalorisi bilgi içindir, kalori hedefine eklenmez. Adımı 0 yapıp kaydedersen gün silinir.</p>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public string Date { get; set; } = "";
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    Sheet _sheet = default!;
+    string _steps = "", _km = "", _band = "";
+
+    protected override void OnInitialized()
+    {
+        if (State.Steps.FirstOrDefault(s => s.Date == Date) is { } d)
+        {
+            _steps = Fmt.Field(d.Steps);
+            _km = d.Km is { } k ? Fmt.Field(k) : "";
+            _band = d.BandKcal is { } b ? Fmt.Field(b) : "";
+        }
+    }
+
+    bool CanSave => !MacroFields.Bad(_steps) && !MacroFields.Bad(_km) && !MacroFields.Bad(_band);
+
+    static double? Opt(string s) => Fmt.TryParse(s, out var v) && v > 0 ? v : null;
+
+    async Task SaveAsync()
+    {
+        if (!CanSave) return;
+        await State.SaveStepsAsync(new StepDay { Date = Date, Steps = Opt(_steps) ?? 0, Km = Opt(_km), BandKcal = Opt(_band) });
+        await _sheet.CloseAsync();
+    }
+}

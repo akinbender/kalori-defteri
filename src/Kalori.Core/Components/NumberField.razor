@@ -1,0 +1,18 @@
+<label class="field">
+    <span>@Label</span>
+    <div class="inp @(Bad ? "bad" : "")">
+        <input type="text" inputmode="decimal" autocomplete="off" enterkeyhint="next"
+               placeholder="@Placeholder" value="@Value"
+               @oninput="e => ValueChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty)" />
+        @if (Unit is not null) { <i>@Unit</i> }
+    </div>
+</label>
+
+@code {
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string? Unit { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public bool Bad { get; set; }
+}

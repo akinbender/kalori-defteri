@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Kalori.Core/Kalori.Core.csproj" />
+    <Project Path="src/Kalori.Web/Kalori.Web.csproj" />
+    <Project Path="src/Kalori.Api/Kalori.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Kalori.Core.Tests/Kalori.Core.Tests.csproj" />
+  </Folder>
+</Solution>

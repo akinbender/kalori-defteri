@@ -1,0 +1,60 @@
+# main dalına her gönderimde testleri çalıştırır, uygulamayı yayınlar ve GitHub Pages'e koyar.
+# Bir kez: depo Settings > Pages > Source = "GitHub Actions".
+name: GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Testler
+        run: dotnet test tests/Kalori.Core.Tests
+
+      # Proje sayfası https://<kullanici>.github.io/<depo>/ altında yayınlanır; base href buna göre ayarlanır.
+      # Ayar yayından ÖNCE yapılmalı: service worker index.html'i özetiyle (hash) doğrular.
+      - name: Base path
+        run: |
+          REPO="${GITHUB_REPOSITORY#*/}"
+          if [[ "$REPO" == *.github.io ]]; then BASE="/"; else BASE="/$REPO/"; fi
+          sed -i "s|<base href=\"/\" />|<base href=\"$BASE\" />|" src/Kalori.Web/wwwroot/index.html
+          grep -n "<base" src/Kalori.Web/wwwroot/index.html
+
+      - name: Yayın
+        run: dotnet publish src/Kalori.Web -c Release -o publish
+
+      # _framework klasörü alt çizgiyle başladığı için Jekyll kapatılır.
+      - name: Pages için hazırla
+        run: touch publish/wwwroot/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: publish/wwwroot
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

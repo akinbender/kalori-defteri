@@ -1,0 +1,40 @@
+{
+  "products": [
+    {
+      "name": "Protein tozu",
+      "per": "100 g",
+      "kcal": 367,
+      "protein": 75,
+      "carbs": 6,
+      "fat": 3,
+      "note": "1 ölçek 32 g."
+    },
+    {
+      "name": "Yarım yağlı süt (%1,5)",
+      "per": "100 g",
+      "kcal": 41.9,
+      "protein": 3.0,
+      "carbs": 4.1,
+      "fat": 1.5
+    },
+    {
+      "name": "Proteinli süt içeceği",
+      "per": "100 ml",
+      "kcal": 84,
+      "protein": 7,
+      "carbs": null,
+      "fat": null
+    }
+  ],
+  "recipes": [
+    {
+      "name": "Kahvaltı sütü",
+      "parts": "100 ml proteinli süt içeceği + 100 g yarım yağlı süt"
+    }
+  ],
+  "rules": [
+    "Pirinç çiğ tartılıyor.",
+    "Tavuk ve balık pişmiş tartılıyor.",
+    "Hava fritözünde yağ eklenmiyor."
+  ]
+}

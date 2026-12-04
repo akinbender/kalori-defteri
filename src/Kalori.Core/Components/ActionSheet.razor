@@ -1,0 +1,33 @@
+<Sheet @ref="_sheet" AriaLabel="@Heading" OnClose="OnClose">
+    <div class="actions-title">
+        <b>@Heading</b>
+        @if (Detail is not null) { <span>@Detail</span> }
+    </div>
+    <div class="actions">
+        @foreach (var item in Items)
+        {
+            <button type="button" class="action @(item.Danger ? "danger" : "")" disabled="@item.Disabled" @onclick="() => RunAsync(item)">
+                <span>@item.Label</span>
+                <Icon Name="@item.Icon" />
+            </button>
+        }
+    </div>
+    <button type="button" class="btn secondary" @onclick="() => _sheet.CloseAsync()">Vazgeç</button>
+</Sheet>
+
+@code {
+    public sealed record Item(string Label, string Icon, Func<Task> Run, bool Danger = false, bool Disabled = false);
+
+    [Parameter] public string Heading { get; set; } = "";
+    [Parameter] public string? Detail { get; set; }
+    [Parameter] public IReadOnlyList<Item> Items { get; set; } = [];
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    Sheet _sheet = default!;
+
+    async Task RunAsync(Item item)
+    {
+        await _sheet.CloseAsync();
+        await item.Run();
+    }
+}

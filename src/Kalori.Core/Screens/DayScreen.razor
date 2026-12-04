@@ -1,0 +1,201 @@
+@inherits StateComponent
+
+@{
+    var entries = State.EntriesOn(State.Selected);
+    var total = Calc.Total(entries);
+    var goal = State.GoalFor(State.Selected);
+    var date = State.SelectedDate;
+    var isToday = State.Selected == State.Today;
+    var stepDay = State.Steps.FirstOrDefault(x => x.Date == State.Selected);
+    var workouts = State.Workouts.Where(w => w.Date == State.Selected).ToList();
+    var groups = entries.GroupBy(e => e.Meal).OrderBy(g => Meals.OrderOf(g.Key)).ToList();
+}
+
+<header class="bar">
+    <label class="bar-title" style="position:relative">
+        <h1>@Dates.Title(date, State.TodayDate)</h1>
+        <p>@Dates.Weekday(date), @Dates.Long(date)</p>
+        <input type="date" aria-label="Gün seç" value="@State.Selected" @onchange="PickDate"
+               style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer" />
+    </label>
+    <div class="stepper" role="group" aria-label="Gün seçici">
+        <button type="button" aria-label="Önceki gün" @onclick="() => State.ShiftDay(-1)"><Icon Name="back" /></button>
+        <button type="button" class="stepper-today" disabled="@isToday" @onclick="() => State.SelectDate(State.Today)">Bugün</button>
+        <button type="button" aria-label="Sonraki gün" @onclick="() => State.ShiftDay(1)"><Icon Name="forward" /></button>
+    </div>
+</header>
+
+<main class="content" @key="State.Selected">
+    @if (isToday && State.WeighInDue)
+    {
+        <section class="banner">
+            <b>Bugün tartı günü</b>
+            <span>Aç karnına S400 ölçümünü ekle; bugünden itibaren hedefler bu ölçümle hesaplanır.</span>
+            <button type="button" class="btn" @onclick="() => _body = new BodyMeasurement { Date = State.Today, Fasted = true }"><Icon Name="weight" /> S400 ölçümü ekle</button>
+        </section>
+    }
+
+    <NutritionLabel Total="total" Goal="goal" Count="entries.Count" />
+
+    <button type="button" class="btn add" @onclick="NewEntry"><Icon Name="plus" /> Kayıt ekle</button>
+
+    @if (State.Quick.Count > 0)
+    {
+        <section class="block">
+            <div class="block-head">
+                <h2>Hızlı ekle</h2>
+                <button type="button" class="link small" @onclick="() => State.SetTab(Tab.Settings)">Düzenle</button>
+            </div>
+            <div class="quick-scroll">
+                @foreach (var q in State.Quick)
+                {
+                    <button type="button" class="quick @(_flash == q.Id ? "done" : "")" @onclick="() => QuickAsync(q)"
+                            aria-label="@($"{q.Name}, {Fmt.Int(q.Kcal)} kcal, ekle")">
+                        <span class="quick-name">@q.Name</span>
+                        <span class="quick-meta">
+                            @if (_flash == q.Id)
+                            {
+                                <b>Eklendi</b>
+                            }
+                            else
+                            {
+                                <b>@Fmt.Int(q.Kcal)</b> @(" kcal") @(q.P > 0 ? $" · P {Fmt.Int(q.P)}" : "")
+                            }
+                        </span>
+                    </button>
+                }
+            </div>
+        </section>
+    }
+
+    <section class="block">
+        <div class="block-head">
+            <h2>Öğünler</h2>
+            @if (entries.Count > 0)
+            {
+                <span class="muted">P @Fmt.Int(total.P) · K @Fmt.Int(total.C) · Y @Fmt.Int(total.F)</span>
+            }
+        </div>
+        @if (entries.Count == 0)
+        {
+            <div class="empty">
+                <b>Kayıt yok</b>
+                <span>@(isToday ? "Bugün yediklerini ekle ya da hızlı ekleden seç." : "Bu güne ait kayıt bulunmuyor.")</span>
+            </div>
+        }
+        @foreach (var g in groups)
+        {
+            <div class="group">
+                <div class="group-head">
+                    <span>@g.Key</span>
+                    <span>@Fmt.Int(g.Sum(e => e.Kcal)) kcal</span>
+                </div>
+                @foreach (var e in g)
+                {
+                    <button type="button" class="entry" @onclick="() => _action = e">
+                        <span class="entry-main">
+                            <span class="entry-desc">@e.Desc</span>
+                            <span class="entry-macros">P @Fmt.Int(e.P) · K @Fmt.Int(e.C) · Y @Fmt.Int(e.F)</span>
+                        </span>
+                        <span class="entry-kcal">@Fmt.Int(e.Kcal)</span>
+                        <Icon Name="more" />
+                    </button>
+                }
+            </div>
+        }
+    </section>
+
+    <section class="block">
+        <div class="block-head">
+            <h2>Hareket</h2>
+            <button type="button" class="link small" @onclick="NewWorkout">+ Antrenman</button>
+        </div>
+        <div class="list">
+            <button type="button" class="row" @onclick="() => _steps = State.Selected">
+                <Icon Name="foot" />
+                <span class="row-main">Adım@(stepDay?.Km is { } km ? $" · {Fmt.One(km)} km" : "")</span>
+                <span class="row-side">@(stepDay is null ? "Ekle" : Fmt.Int(stepDay.Steps))</span>
+                <Icon Name="more" />
+            </button>
+            @foreach (var w in workouts)
+            {
+                <button type="button" class="row" @onclick="() => { _workout = w; _workoutNew = false; }">
+                    <Icon Name="run" />
+                    <span class="row-main">@w.Type<small>@Fmt.Int(w.Minutes) dk@(w.AvgHr is { } hr ? $" · ort. {Fmt.Int(hr)} bpm" : "")@(w.BandKcal is { } bk ? $" · bileklik {Fmt.Int(bk)} kcal" : "")</small></span>
+                    <Icon Name="more" />
+                </button>
+            }
+        </div>
+    </section>
+</main>
+
+@if (_body is not null)
+{
+    <BodySheet Measurement="_body" IsNew="true" OnClose="() => _body = null" />
+}
+@if (_workout is not null)
+{
+    <WorkoutSheet Workout="_workout" IsNew="_workoutNew" OnClose="() => _workout = null" />
+}
+@if (_steps is not null)
+{
+    <StepsSheet Date="@_steps" OnClose="() => _steps = null" />
+}
+
+@if (_edit is not null)
+{
+    <EntrySheet Entry="_edit" IsNew="_editNew" OnClose="() => _edit = null" />
+}
+
+@if (_action is { } a)
+{
+    <ActionSheet Heading="@a.Desc" Detail="@($"{a.Meal} · {Fmt.Int(a.Kcal)} kcal · P {Fmt.Int(a.P)} · K {Fmt.Int(a.C)} · Y {Fmt.Int(a.F)}")"
+                 Items="ActionsFor(a)" OnClose="() => _action = null" />
+}
+
+@code {
+    Entry? _edit, _action;
+    BodyMeasurement? _body;
+    Workout? _workout;
+    bool _workoutNew;
+    string? _steps;
+
+    void NewWorkout()
+    {
+        _workout = new Workout { Date = State.Selected };
+        _workoutNew = true;
+    }
+    bool _editNew;
+    string? _flash;
+    CancellationTokenSource? _flashTimer;
+
+    void NewEntry()
+    {
+        _edit = State.NewEntry();
+        _editNew = true;
+    }
+
+    void PickDate(ChangeEventArgs e)
+    {
+        if (Dates.TryParse(e.Value?.ToString(), out var d)) State.SelectDate(Dates.Iso(d));
+    }
+
+    async Task QuickAsync(QuickItem q)
+    {
+        _flashTimer?.Cancel();
+        _flashTimer = new CancellationTokenSource();
+        _flash = q.Id;
+        await State.QuickAddAsync(q);
+        try { await Task.Delay(1100, _flashTimer.Token); } catch (TaskCanceledException) { return; }
+        _flash = null;
+        StateHasChanged();
+    }
+
+    IReadOnlyList<ActionSheet.Item> ActionsFor(Entry e) =>
+    [
+        new("Düzenle", "edit", () => { _edit = e; _editNew = false; return Task.CompletedTask; }),
+        new("Bugüne tekrar ekle", "repeat", () => State.RepeatTodayAsync(e)),
+        new("Hızlı ekleye kaydet", "bolt", () => State.SaveAsQuickAsync(e)),
+        new("Sil", "trash", () => State.DeleteEntryAsync(e), Danger: true),
+    ];
+}

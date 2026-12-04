@@ -1,0 +1,61 @@
+@inherits StateComponent
+
+<div class="setup">
+    <section class="label">
+        <div class="label-head"><h2>Kalori defteri</h2></div>
+        <div class="rule thick"></div>
+        <p class="setup-lead"><b>Kayıtlarını içe aktararak başla.</b> Veriler yalnızca bu telefonda tutulur, internet gerekmez.</p>
+        <ul class="setup-list">
+            <li><b>Günlük Kayıt</b><span>öğünler</span></li>
+            <li><b>Kilo Takibi</b><span>tartılar, S400 ölçümleri</span></li>
+            <li><b>Profil</b><span>tarihli hedefler, formül girdileri</span></li>
+            <li><b>Antrenman</b><span>antrenmanlar, adımlar</span></li>
+        </ul>
+    </section>
+
+    @if (_error is not null)
+    {
+        <p class="hint bad" style="margin-top:14px">@_error</p>
+    }
+
+    <div class="setup-actions">
+        <label class="btn filebtn">
+            @if (_busy) { <span class="spinner"></span> } else { <Icon Name="upload" /> }
+            Excel dosyasını seç
+            <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" @ref="_xlsx" @onchange="ImportXlsxAsync" disabled="@_busy" />
+        </label>
+        <label class="btn secondary filebtn">
+            JSON yedeğinden yükle
+            <input type="file" accept=".json,application/json" @ref="_json" @onchange="RestoreAsync" disabled="@_busy" />
+        </label>
+        <button type="button" class="link" @onclick="State.FinishSetupAsync" disabled="@_busy">Boş başla</button>
+        <p class="hint">İçe aktarmayı daha sonra Ayarlar'dan da yapabilirsin.</p>
+    </div>
+</div>
+
+@code {
+    ElementReference _xlsx, _json;
+    bool _busy;
+    string? _error;
+
+    async Task ImportXlsxAsync()
+    {
+        _busy = true; _error = null;
+        var (ok, message) = await DataImport.XlsxAsync(State, Platform, _xlsx);
+        _busy = false;
+        if (!ok) { _error = message; return; }
+        await State.FinishSetupAsync();
+        State.Say(message);
+    }
+
+    async Task RestoreAsync()
+    {
+        _busy = true; _error = null;
+        var backup = await DataImport.ReadBackupAsync(Platform, _json);
+        _busy = false;
+        if (backup is null) { _error = "Bu dosya geçerli bir yedek değil."; return; }
+        await State.RestoreAsync(backup);
+        await State.FinishSetupAsync();
+        State.Say($"{backup.Entries.Count} kayıt yüklendi");
+    }
+}

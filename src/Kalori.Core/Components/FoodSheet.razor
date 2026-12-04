@@ -1,0 +1,155 @@
+@inject AppState State
+@inject IEstimator Estimator
+@inject IPlatform Platform
+
+<Sheet @ref="_sheet" Title="@(IsNew ? "Yeni yiyecek" : "Yiyecek")" DoneLabel="Kaydet"
+       DoneDisabled="!CanSave" OnDone="SaveAsync" OnClose="OnClose">
+    <div class="form">
+        <label class="btn filebtn @(Estimator.Ready && !_busy ? "" : "off")">
+            @if (_busy) { <span class="spinner"></span> } else { <Icon Name="camera" /> }
+            Etiket fotoğrafından doldur
+            <input type="file" accept="image/*" @ref="_photo" @onchange="LabelAsync" disabled="@(!Estimator.Ready || _busy)" />
+        </label>
+        @if (_note is not null)
+        {
+            <p class="hint @(_noteBad ? "bad" : "")">@_note</p>
+        }
+        else
+        {
+            <p class="hint">Etiketi bir kez kaydet; sonra "45 g @(_name.Length > 0 ? _name.ToLowerInvariant() : "yulaf")" yazman yeterli, değerler grama göre hesaplanır.</p>
+        }
+
+        <label class="field">
+            <span>Ad</span>
+            <div class="inp"><input type="text" placeholder="Örn. Yulaf ezmesi" @bind="_name" @bind:event="oninput" /></div>
+        </label>
+        <label class="field">
+            <span>Başka adlar</span>
+            <div class="inp"><input type="text" placeholder="Virgülle: yulaf, oat" @bind="_aliases" @bind:event="oninput" /></div>
+        </label>
+
+        <div>
+            <span class="field-label">Değerler</span>
+            <div class="seg" role="group" aria-label="Değerler neye göre">
+                <button type="button" aria-pressed="@(_basis == "g" ? "true" : "false")" @onclick="@(() => _basis = "g")">100 g başına</button>
+                <button type="button" aria-pressed="@(_basis == "ml" ? "true" : "false")" @onclick="@(() => _basis = "ml")">100 ml başına</button>
+            </div>
+        </div>
+
+        <NumberField Label="Kalori" Unit="kcal" @bind-Value="_m.Kcal" Bad="MacroFields.Bad(_m.Kcal)" Placeholder="@(_m.FromMacros > 0 ? Fmt.Int(_m.FromMacros) : "0")" />
+        <div class="grid3">
+            <NumberField Label="Protein" Unit="g" @bind-Value="_m.P" Bad="MacroFields.Bad(_m.P)" Placeholder="0" />
+            <NumberField Label="Karb." Unit="g" @bind-Value="_m.C" Bad="MacroFields.Bad(_m.C)" Placeholder="0" />
+            <NumberField Label="Yağ" Unit="g" @bind-Value="_m.F" Bad="MacroFields.Bad(_m.F)" Placeholder="0" />
+        </div>
+
+        <div>
+            <span class="field-label">Ölçüler</span>
+            @for (var i = 0; i < _units.Count; i++)
+            {
+                var index = i;
+                <div class="unit-row">
+                    <div class="inp"><input type="text" placeholder="ölçek" value="@_units[index].Name" @oninput="e => _units[index] = (e.Value?.ToString() ?? string.Empty, _units[index].Amount)" /></div>
+                    <span>=</span>
+                    <div class="inp"><input type="text" inputmode="decimal" placeholder="32" value="@_units[index].Amount" @oninput="e => _units[index] = (_units[index].Name, e.Value?.ToString() ?? string.Empty)" /><i>@_basis</i></div>
+                    <button type="button" class="icon-btn" aria-label="Ölçüyü sil" @onclick="() => _units.RemoveAt(index)"><Icon Name="trash" /></button>
+                </div>
+            }
+            <button type="button" class="link small" @onclick="@(() => _units.Add((string.Empty, string.Empty)))">+ Ölçü ekle (ölçek, adet, bardak...)</button>
+        </div>
+
+        <label class="field">
+            <span>Not</span>
+            <div class="inp"><input type="text" placeholder="İsteğe bağlı" @bind="_noteText" @bind:event="oninput" /></div>
+        </label>
+
+        @if (!IsNew)
+        {
+            <button type="button" class="btn danger" @onclick="DeleteAsync"><Icon Name="trash" /> Yiyeceği sil</button>
+        }
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public Food Food { get; set; } = default!;
+    [Parameter] public bool IsNew { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    Sheet _sheet = default!;
+    ElementReference _photo;
+    string _name = "", _aliases = "", _basis = "g", _noteText = "";
+    MacroFields _m = new();
+    List<(string Name, string Amount)> _units = [];
+    bool _busy, _noteBad;
+    string? _note;
+    string _source = "elle";
+
+    protected override void OnInitialized()
+    {
+        Load(Food);
+        _ = Estimator.CheckAsync().ContinueWith(_ => InvokeAsync(StateHasChanged));
+    }
+
+    void Load(Food f)
+    {
+        _name = f.Name;
+        _aliases = string.Join(", ", f.Aliases);
+        _basis = f.Basis;
+        _noteText = f.Note;
+        _source = f.Source;
+        _m = f.Kcal == 0 && f.P == 0 && f.C == 0 && f.F == 0 ? new MacroFields() : MacroFields.From(f.Kcal, f.P, f.C, f.F);
+        _units = f.Units.Select(u => (u.Name, Fmt.Field(u.Amount))).ToList();
+    }
+
+    bool CanSave => _m.Valid && _name.Trim().Length > 0 && _m.Kcal_ >= 0 && _units.All(u => u.Name.Trim().Length == 0 || (Fmt.TryParse(u.Amount, out var a) && a > 0));
+
+    async Task LabelAsync()
+    {
+        _busy = true; _note = null;
+        var photo = await Platform.ReadImageAsync(_photo);
+        StateHasChanged();
+        var label = photo is null ? null : await Estimator.ReadLabelAsync(photo, _name);
+        _busy = false;
+        if (label is null)
+        {
+            _note = "Etiket okunamadı. Değerleri elle girebilirsin.";
+            _noteBad = true;
+            return;
+        }
+        var current = Build();
+        Load(EstimateMapping.ToFood(label, current.Name.Length > 0 ? current : null));
+        _note = label.Missing.Count > 0
+            ? $"Etikette olmayanlar 0 bırakıldı: {string.Join(", ", label.Missing)}. Kontrol edip kaydet."
+            : "Etiketten okundu. Kontrol edip kaydet.";
+        _noteBad = label.Missing.Count > 0;
+    }
+
+    Food Build()
+    {
+        var f = Food.Clone();
+        f.Name = _name.Trim();
+        f.Aliases = _aliases.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        f.Basis = _basis;
+        f.Kcal = _m.Kcal_; f.P = _m.P_; f.C = _m.C_; f.F = _m.F_;
+        f.Units = _units.Where(u => u.Name.Trim().Length > 0 && Fmt.TryParse(u.Amount, out var a) && a > 0)
+                        .Select(u => { Fmt.TryParse(u.Amount, out var a); return new FoodUnit(u.Name.Trim(), a); }).ToList();
+        f.Note = _noteText.Trim();
+        f.Source = _source;
+        return f;
+    }
+
+    async Task SaveAsync()
+    {
+        if (!CanSave) return;
+        var food = Build();
+        await State.SaveFoodAsync(food);
+        State.Say($"{food.Name} kütüphaneye kaydedildi");
+        await _sheet.CloseAsync();
+    }
+
+    async Task DeleteAsync()
+    {
+        await _sheet.CloseAsync();
+        await State.DeleteFoodAsync(Food);
+    }
+}
